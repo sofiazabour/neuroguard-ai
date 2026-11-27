@@ -5,9 +5,10 @@
 Replays every selected task-artefact recording through stream_engine (the same
 code as the live demo, without wall-clock pacing) and writes:
   artifact_windows.csv      one row per 0.5 s window: phase, features, ratios, alerts
-  calibration.csv           per-participant rest baseline (medians)
-  task_interval_summary.csv alert rate per participant and instructed task
+  calibration.csv           per-recording rest baseline (medians)
+  task_interval_summary.csv alert rate per recording and instructed task
   run.json                  configuration, inputs, latency, versions
+  evaluation/               tables, summary.json and figures (see evaluate.py)
 """
 import argparse
 import json
@@ -36,7 +37,7 @@ def load_config(path=DEFAULT_CONFIG):
     unknown = set(config) - CONFIG_KEYS
     if unknown:
         raise ValueError(f'Unknown configuration keys: {sorted(unknown)}')
-    config = {'dataset_variant': 'CURATED', 'max_recordings': 40, 'window_s': 0.5, **config}
+    config = {'dataset_variant': 'CURATED', 'max_recordings': 300, 'window_s': 0.5, **config}
     if config['dataset_variant'] not in ('CURATED', 'PREPROCESSED'):
         raise ValueError('dataset_variant must be CURATED or PREPROCESSED')
     m = config['max_recordings']
@@ -78,16 +79,17 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
         try:
             rec = load_recording(bdf)
             windows = list(stream(rec, window_s=config['window_s']))
-        except (ValueError, FileNotFoundError, KeyError) as error:
-            skipped.append({'recording': bdf.name, 'reason': str(error)})
-            print(f'{bdf.parent.name}: skipped ({error})', flush=True)
+        except Exception as error:  # one odd recording must not stop a 200-recording run
+            skipped.append({'recording': bdf.name, 'reason': f'{type(error).__name__}: {error}'})
+            print(f'{bdf.name}: skipped ({error})', flush=True)
             continue
         rows.extend(windows)
         calib = [w for w in windows if w['phase'] == 'calibration']
-        baselines.append({'participant': rec.participant, 'calibration_windows': len(calib),
+        baselines.append({'participant': rec.participant, 'recording': rec.recording,
+                          'calibration_windows': len(calib),
                           'calibration_end_s': rec.calibration_end_s,
                           **calibrate(calib)})
-        print(f'{rec.participant}: {len(windows)} windows', flush=True)
+        print(f'{rec.recording}: {len(windows)} windows', flush=True)
     if not rows:
         raise ValueError(f'No recording could be processed: {skipped}')
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -95,14 +97,15 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
     result.to_csv(out_dir / 'artifact_windows.csv', index=False)
     pd.DataFrame(baselines).to_csv(out_dir / 'calibration.csv', index=False)
     detected = result[(result.phase == 'detection') & (result.task_interval != 'unlabeled')]
-    summary = detected.groupby(['participant', 'task_interval'], as_index=False)[ALERTS].mean()
-    summary.insert(2, 'windows', detected.groupby(['participant', 'task_interval']).size().values)
+    summary = detected.groupby(['recording', 'task_interval'], as_index=False)[ALERTS].mean()
+    summary.insert(2, 'windows', detected.groupby(['recording', 'task_interval']).size().values)
     summary.to_csv(out_dir / 'task_interval_summary.csv', index=False)
     latency = result.latency_ms.to_numpy()
     manifest = {
         'status': 'completed', 'timestamp_utc': datetime.now(timezone.utc).isoformat(),
         'config': config, 'thresholds': DEFAULT_THRESHOLDS,
-        'participants': [b['participant'] for b in baselines], 'skipped': skipped,
+        'participants': sorted({b['participant'] for b in baselines}),
+        'recordings': [b['recording'] for b in baselines], 'skipped': skipped,
         'recordings_found': len(recordings), 'recordings_processed': len(baselines),
         'inputs': [str(p.relative_to(data_dir)) for p in selected],
         'windows': len(result), 'elapsed_seconds': round(perf_counter() - started, 2),
@@ -116,6 +119,13 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
         'outputs': ['artifact_windows.csv', 'calibration.csv', 'task_interval_summary.csv'],
     }
     (out_dir / 'run.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    try:  # tables and figures; a plotting problem must not lose the results above
+        import matplotlib
+        matplotlib.use('Agg')
+        from evaluate import evaluate
+        evaluate(out_dir, data_dir, variant=config['dataset_variant'])
+    except Exception as error:
+        print(f'Evaluation failed: {type(error).__name__}: {error}', flush=True)
     print(f'Wrote results to {out_dir}', flush=True)
 
 

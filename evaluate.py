@@ -3,8 +3,8 @@
     python evaluate.py --run out/run1 [--data sample]
 
 Reads the outputs of process.py and writes, into <run>/evaluation/:
-  task_alert_rates.csv   alert rate per instructed task (mean and spread over participants)
-  task_detection.csv     per participant and task: did the expected alert fire at least once?
+  task_alert_rates.csv   alert rate per instructed task (mean and spread over recordings)
+  task_detection.csv     per recording and task: did the expected alert fire at least once?
   sensitivity_sweep.csv  trade-off when every threshold is scaled (0.5x to 2x)
   baseline_sweep.csv     same trade-off for a fixed (non-personalised) amplitude threshold
   summary.json           headline numbers for the report
@@ -39,7 +39,7 @@ def load(run):
 
 
 def task_alert_rates(det):
-    per = det.groupby(['participant', 'task_interval'])[list(ALERTS.values()) + ['any_alert']].mean()
+    per = det.groupby(['recording', 'task_interval'])[list(ALERTS.values()) + ['any_alert']].mean()
     agg = per.groupby('task_interval').agg(['mean', 'std', 'min', 'max']).round(3)
     agg.columns = [f'{a}_{s}' for a, s in agg.columns]
     order = [t for t in TASK_ORDER if t in agg.index]
@@ -49,10 +49,10 @@ def task_alert_rates(det):
 def task_detection(det):
     """Event level: did the alert of the expected family fire during the interval?"""
     rows = []
-    for (p, task), g in det.groupby(['participant', 'task_interval']):
+    for (p, task), g in det.groupby(['recording', 'task_interval']):
         family = TASK_FAMILY.get(task)
         if family in ALERTS:
-            rows.append({'participant': p, 'task': task, 'expected': family,
+            rows.append({'recording': p, 'task': task, 'expected': family,
                          'detected': bool(g[ALERTS[family]].any()),
                          'first_alert_s': (float(g.loc[g[ALERTS[family]], 'start_s'].min())
                                            if g[ALERTS[family]].any() else None),
@@ -66,9 +66,9 @@ def sweep(det, scales=np.round(np.arange(0.5, 2.01, 0.1), 2)):
     family = det.task_interval.map(TASK_FAMILY).to_numpy()
     minutes_rest = rest.sum() * (det.end_s - det.start_s).median() / 60
     out = []
+    cols = {k: ratios[k].to_numpy() for k in ratios.columns}
     for s in scales:
-        pred = pd.DataFrame([rules(r, DEFAULT_THRESHOLDS, s) for r in ratios.to_dict('records')],
-                            index=det.index)
+        pred = pd.DataFrame(rules(cols, DEFAULT_THRESHOLDS, s), index=det.index)
         any_alert = pred.any(axis=1).to_numpy()
         row = {'scale': float(s), 'rest_any_alert_rate': float(any_alert[rest].mean()),
                'rest_alerts_per_min': float(any_alert[rest].sum() / minutes_rest)}
@@ -103,7 +103,7 @@ def fig_task_rates(per, path):
         g = per.groupby('task_interval')[col]
         means = [g.mean().get(t, np.nan) * 100 for t in tasks]
         ax.bar(x + (i - 1) * 0.27, means, 0.27, label=fam, color=COLORS[fam])
-        if per.participant.nunique() > 1:
+        if per.recording.nunique() > 1:
             for j, t in enumerate(tasks):
                 vals = per.loc[per.task_interval == t, col] * 100
                 ax.scatter(np.full(len(vals), x[j] + (i - 1) * 0.27), vals, s=8,
@@ -111,8 +111,8 @@ def fig_task_rates(per, path):
     ax.set_xticks(x, [t.replace('_', '\n') for t in tasks])
     ax.set_ylabel('Windows with alert (%)')
     ax.set_ylim(0, 100)
-    n = per.participant.nunique()
-    ax.set_title(f'Alert rate by instructed task ({n} participant{"s" if n > 1 else ""}, '
+    n = per.recording.nunique()
+    ax.set_title(f'Alert rate by instructed task ({n} recording{"s" if n > 1 else ""}, '
                  'detection phase)')
     ax.legend(title='Alert type', frameon=False)
     ax.spines[['top', 'right']].set_visible(False)
@@ -154,14 +154,15 @@ def fig_sweep(sw, base, path):
     plt.close(fig)
 
 
-def fig_timeline(windows, data_dir, participant, path):
+def fig_timeline(windows, data_dir, recording, path, variant='CURATED'):
     import matplotlib.pyplot as plt
     from stream_engine import find_recordings, load_recording
-    bdf = next((p for p in find_recordings(data_dir) if p.parent.name == participant), None)
+    bdf = next((p for p in find_recordings(data_dir, variant)
+                if p.name.startswith(recording + '_task-')), None)
     if bdf is None:
         return False
     rec = load_recording(bdf)
-    w = windows[windows.participant == participant]
+    w = windows[windows.recording == recording]
     fig, (ax, bx) = plt.subplots(2, 1, sharex=True, figsize=(11, 4.5), height_ratios=[3, 1],
                                  layout='constrained')
     t = np.arange(rec.signals_uv.shape[1]) / rec.sfreq
@@ -182,7 +183,7 @@ def fig_timeline(windows, data_dir, participant, path):
     ax.text(rec.calibration_end_s / 2, 395, 'calibration (initial rest)', fontsize=7, color='white', ha='center', va='top')
     ax.set_ylim(-400 * len(shown) + 200, 420)
     ax.set_yticks([])
-    ax.set_title(f'{participant}: EEG (0.5 Hz high-pass for display, ±190 µV), instructed tasks and alerts')
+    ax.set_title(f'{recording}: EEG (0.5 Hz high-pass for display, ±190 µV), instructed tasks and alerts')
     for i, (fam, col) in enumerate(ALERTS.items()):
         hit = w[w[col]]
         bx.scatter(hit.start_s + 0.25, np.full(len(hit), i), marker='|', s=80, color=COLORS[fam])
@@ -194,7 +195,7 @@ def fig_timeline(windows, data_dir, participant, path):
     return True
 
 
-def evaluate(run, data_dir=None, timeline_participant=None):
+def evaluate(run, data_dir=None, timeline_recording=None, variant='CURATED'):
     run = Path(run)
     out = run / 'evaluation'
     figs = out / 'figures'
@@ -212,6 +213,7 @@ def evaluate(run, data_dir=None, timeline_participant=None):
     manifest = json.loads((run / 'run.json').read_text())
     summary = {
         'participants': int(det.participant.nunique()),
+        'recordings': int(det.recording.nunique()),
         'windows_total': int(len(windows)),
         'windows_evaluated': int(len(det)),
         'blink_ocular_alert_rate': round(float(default.blink_ocular_alert_rate), 3),
@@ -231,8 +233,8 @@ def evaluate(run, data_dir=None, timeline_participant=None):
     fig_task_rates(per, figs / 'task_alert_rates.png')
     fig_sweep(sw, base, figs / 'sensitivity_sweep.png')
     if data_dir:
-        p = timeline_participant or sorted(windows.participant.unique())[0]
-        fig_timeline(windows, Path(data_dir), p, figs / f'timeline_{p}.png')
+        r = timeline_recording or sorted(windows.recording.unique())[0]
+        fig_timeline(windows, Path(data_dir), r, figs / f'timeline_{r}.png', variant)
     return summary
 
 
@@ -241,11 +243,11 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--run', type=Path, required=True, help='process.py output directory')
     parser.add_argument('--data', type=Path, help='data directory, for the timeline figure')
-    parser.add_argument('--participant', help='participant for the timeline figure')
+    parser.add_argument('--recording', help='recording for the timeline figure, e.g. P001_day-1')
     args = parser.parse_args()
     import matplotlib
     matplotlib.use('Agg')
-    print(json.dumps(evaluate(args.run, args.data, args.participant), indent=2))
+    print(json.dumps(evaluate(args.run, args.data, args.recording), indent=2))
 
 
 if __name__ == '__main__':

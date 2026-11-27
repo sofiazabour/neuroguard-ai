@@ -42,11 +42,11 @@ def sidebar():
     st.sidebar.header('Replay')
     candidates = [d for d in ('data', 'sample') if (ROOT / d).is_dir()]
     data = st.sidebar.selectbox('Data folder', candidates)
-    files = {p.parent.name: p for p in find_recordings(ROOT / data)}
+    files = {p.name.split('_task-')[0]: p for p in find_recordings(ROOT / data)}
     if not files:
         st.error(f'No CURATED/Pxxx/*task-artefact*.bdf in {data}/')
         st.stop()
-    participant = st.sidebar.selectbox('Participant', list(files))
+    participant = st.sidebar.selectbox('Recording', list(files))
     speed = st.sidebar.select_slider('Speed', options=[1, 2, 4, 8, 16], value=2,
                                      format_func=lambda v: f'{v}× real time')
     start = st.sidebar.slider('Start at (s)', 0, 200, 0, step=5,
@@ -108,7 +108,7 @@ def main():
     bdf, speed, start_s, run = sidebar()
     rec = recording(str(bdf))
     st.title('🧠 NeuroGuard AI')
-    st.caption(f'EEG signal quality monitoring · participant **{rec.participant}** · '
+    st.caption(f'EEG signal quality monitoring · **{rec.recording}** · '
                f'{len(rec.channels)} channels at {rec.sfreq:g} Hz · 0.5 s windows · '
                f'calibration until {rec.calibration_end_s:.0f} s')
     metrics = st.empty()

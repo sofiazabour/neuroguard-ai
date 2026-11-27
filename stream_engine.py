@@ -69,7 +69,8 @@ def calibration_end(periods):
 
 @dataclass
 class Recording:
-    participant: str
+    participant: str        # e.g. P437
+    recording: str          # e.g. P437_day-2 (unit of analysis)
     signals_uv: np.ndarray  # (channels, samples), µV
     channels: list
     sfreq: float
@@ -89,8 +90,8 @@ def load_recording(bdf):
     """Read EEG channels of a task-artefact BDF and its metadata.json."""
     from pyedflib import EdfReader
     bdf = Path(bdf)
-    participant = bdf.parent.name
-    metadata_path = bdf.parent / f'{participant}_day-1_metadata.json'
+    recording = bdf.name.split('_task-')[0]  # P001_day-1
+    metadata_path = bdf.parent / f'{recording}_metadata.json'
     if not metadata_path.exists():
         raise FileNotFoundError(metadata_path)
     metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
@@ -112,7 +113,7 @@ def load_recording(bdf):
             rows.append(reader.readSignal(i, 0, n) * TO_UV[unit])
     sfreq = rates.pop()
     periods = intervals(metadata, n / sfreq)
-    return Recording(participant, np.asarray(rows), channels, sfreq, periods,
+    return Recording(bdf.parent.name, recording, np.asarray(rows), channels, sfreq, periods,
                      calibration_end(periods))
 
 
@@ -153,7 +154,7 @@ def stream(rec, window_s=0.5, speed=None, thresholds=None):
             phase = 'detection'
             pred = predict_candidates(feat, baseline, thresholds)
         latency_ms = (perf_counter() - arrived) * 1000
-        yield {'participant': rec.participant, 'start_s': round(a, 4), 'end_s': round(b, 4),
+        yield {'participant': rec.participant, 'recording': rec.recording, 'start_s': round(a, 4), 'end_s': round(b, 4),
                'sample_start': first, 'sample_stop': last, 'phase': phase,
                'task_interval': task, 'latency_ms': round(latency_ms, 3),
                'ocular_candidate': bool(pred and pred['ocular_candidate']),
@@ -176,7 +177,7 @@ def main():
     if bdf is None:
         raise SystemExit(f'No task-artefact recording for {args.participant} in {args.data}')
     rec = load_recording(bdf)
-    print(f'{rec.participant}: {len(rec.channels)} EEG channels at {rec.sfreq:g} Hz, '
+    print(f'{rec.recording}: {len(rec.channels)} EEG channels at {rec.sfreq:g} Hz, '
           f'{rec.duration_s:.0f} s, calibration until {rec.calibration_end_s:.1f} s')
     for r in stream(rec, speed=args.speed):
         alerts = [k.split('_')[0] for k in ('ocular_candidate', 'muscle_candidate',
