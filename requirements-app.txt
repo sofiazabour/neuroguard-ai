@@ -1,0 +1,3 @@
+# Live dashboard only (not needed on HABS): streamlit run app_live.py
+-r requirements.txt
+streamlit==1.67.0

@@ -23,12 +23,15 @@ import pandas as pd
 #: recording, so it knows which of the 84 channels are electrodes and which
 #: are ECG, respiration, skin conductance or gaze -- and it puts the 166 Hz
 #: gaze samples on the same timeline as the 1 kHz signals.
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))  # repo root
 from starting_notebooks.bdf_loader import load_bdf
 
 #: BDF headers do not agree on a unit. MNE wants volts.
 TO_VOLTS = {"V": 1.0, "mV": 1e-3, "uV": 1e-6, "µV": 1e-6, "μV": 1e-6, "nV": 1e-9}
 
-DEFAULT_CONFIG = Path(__file__).resolve().with_name("config.toml")
+DEFAULT_CONFIG = Path(__file__).resolve().with_name("alpha_config.toml")
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> dict:

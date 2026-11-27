@@ -7,7 +7,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from pyedflib import EdfReader
 
 from evaluate_alpha_gate import BLOCK_S, FOLDER, THRESHOLD_UV, WINDOW_S, alpha_power_uv2
-from process import TO_VOLTS
+from process_alpha_baseline import TO_VOLTS
 
 POSTERIOR_CHANNELS = ("O1", "O2", "POz")
 MIN_POSTERIOR_CHANNELS = 2

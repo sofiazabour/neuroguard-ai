@@ -3,7 +3,10 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from process import TO_VOLTS
+from process_alpha_baseline import TO_VOLTS
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))  # repo root
 from starting_notebooks.bdf_loader import load_bdf
 
 # 1. Find the blink instruction and locate it on the BDF timeline.

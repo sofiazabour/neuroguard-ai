@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from pyedflib import EdfReader
 
-from process import TO_VOLTS
+from process_alpha_baseline import TO_VOLTS
 
 CHANNEL = "Fp1"
 WINDOW_S = 0.5

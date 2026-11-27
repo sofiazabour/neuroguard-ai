@@ -50,16 +50,31 @@ def calibrate(rest_features):
     return {k: max(float(np.median([r[k] for r in rest_features])), 1e-9) for k in FEATURE_NAMES}
 
 
-def predict_candidates(feat, baseline):
-    """Transparent provisional rules; thresholds must be validated, not optimized on test."""
-    ratio = {k: float(feat[k] / baseline[k]) for k in FEATURE_NAMES}
+# Ratios to the participant's own initial-rest median. Fixed a priori, not fitted on test data.
+DEFAULT_THRESHOLDS = {
+    'ocular_p2p': 2.5, 'ocular_low_power': 2.0,
+    'muscle_high_power': 3.0, 'muscle_line_diff': 1.8,
+    'movement_p2p': 3.0,
+}
+
+
+def ratios(feat, baseline):
+    return {k: float(feat[k] / baseline[k]) for k in FEATURE_NAMES}
+
+
+def rules(ratio, thresholds=None, scale=1.0):
+    """Apply the rules to feature/baseline ratios. `scale` multiplies every threshold
+    (scale < 1 = more sensitive), used only for the sensitivity sweep in evaluate.py."""
+    t = {k: v * scale for k, v in (thresholds or DEFAULT_THRESHOLDS).items()}
     # Multi-label candidates: ocular and muscle artifacts can co-occur.
-    ocular = ratio['frontal_p2p_uv'] >= 2.5 and ratio['frontal_low_power'] >= 2.0
-    muscle = ratio['temporal_high_power'] >= 3.0 and ratio['temporal_line_diff_uv'] >= 1.8
-    movement = ratio['global_p2p_uv'] >= 3.0 and not ocular and not muscle
-    return {
-        'ocular_candidate': bool(ocular),
-        'muscle_candidate': bool(muscle),
-        'movement_candidate': bool(movement),
-        **{f'ratio_{k}': round(v, 4) for k, v in ratio.items()},
-    }
+    ocular = ratio['frontal_p2p_uv'] >= t['ocular_p2p'] and ratio['frontal_low_power'] >= t['ocular_low_power']
+    muscle = ratio['temporal_high_power'] >= t['muscle_high_power'] and ratio['temporal_line_diff_uv'] >= t['muscle_line_diff']
+    movement = ratio['global_p2p_uv'] >= t['movement_p2p'] and not ocular and not muscle
+    return {'ocular_candidate': bool(ocular), 'muscle_candidate': bool(muscle),
+            'movement_candidate': bool(movement)}
+
+
+def predict_candidates(feat, baseline, thresholds=None):
+    """Transparent provisional rules; thresholds must be validated, not optimized on test."""
+    ratio = ratios(feat, baseline)
+    return {**rules(ratio, thresholds), **{f'ratio_{k}': round(v, 4) for k, v in ratio.items()}}

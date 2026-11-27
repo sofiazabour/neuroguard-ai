@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 from pyedflib import EdfReader
 
-from process import TO_VOLTS
+from process_alpha_baseline import TO_VOLTS
 
-FOLDER = Path(__file__).resolve().parent / "sample" / "CURATED" / "P001"
+FOLDER = Path(__file__).resolve().parents[1] / "sample" / "CURATED" / "P001"
 CHANNEL = "Fp1"
 WINDOW_S = 0.5
 THRESHOLD_UV = 200.0
