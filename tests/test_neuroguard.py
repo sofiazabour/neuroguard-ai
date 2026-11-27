@@ -15,7 +15,6 @@ from pyedflib import FILETYPE_BDFPLUS, highlevel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from evaluate import evaluate  # noqa: E402
 from neuroguard_detector import calibrate, features, predict_candidates  # noqa: E402
 from process import load_config, process, task_for_window  # noqa: E402
 from stream_engine import load_recording, stream  # noqa: E402
@@ -37,10 +36,10 @@ def synthetic_eeg(seconds=60, seed=0):
     return x
 
 
-def write_participant(data_dir, participant='P001', seed=0):
+def write_participant(data_dir, participant='P001', seed=0, day=1):
     folder = Path(data_dir) / 'CURATED' / participant
-    folder.mkdir(parents=True)
-    bdf = folder / f'{participant}_day-1_task-artefact_multimodal.bdf'
+    folder.mkdir(parents=True, exist_ok=True)
+    bdf = folder / f'{participant}_day-{day}_task-artefact_multimodal.bdf'
     headers = [highlevel.make_signal_header(c, dimension='uV', sample_frequency=RATE,
                                             physical_min=-1000, physical_max=1000,
                                             digital_min=-8388608, digital_max=8388607)
@@ -49,7 +48,7 @@ def write_participant(data_dir, participant='P001', seed=0):
                         file_type=FILETYPE_BDFPLUS)
     metadata = {'events': [{'marker_id': m, 'onset_s': o, 'duration_s': d} for m, o, d in EVENTS],
                 'dataset_export': {'segments': {'artefact': {'metadata_time_origin_s': 0.0}}}}
-    (folder / f'{participant}_day-1_metadata.json').write_text(json.dumps(metadata))
+    (folder / f'{participant}_day-{day}_metadata.json').write_text(json.dumps(metadata))
     return bdf
 
 
@@ -127,22 +126,23 @@ class PipelineTests(unittest.TestCase):
     def test_process_cli_and_evaluation(self):
         write_participant(self.data, 'P001', seed=0)
         write_participant(self.data, 'P002', seed=1)
+        write_participant(self.data, 'P002', seed=2, day=2)  # own day-2 metadata
         result = subprocess.run([sys.executable, str(ROOT / 'process.py'), '--data',
                                  str(self.data), '--out', str(self.out)],
                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         manifest = json.loads((self.out / 'run.json').read_text())
         self.assertEqual(manifest['participants'], ['P001', 'P002'])
+        self.assertEqual(manifest['recordings'], ['P001_day-1', 'P002_day-1', 'P002_day-2'])
+        self.assertEqual(manifest['skipped'], [])
         self.assertLess(manifest['latency_ms']['median'], 50)
         summary = pd.read_csv(self.out / 'task_interval_summary.csv')
-        self.assertEqual(set(summary.participant), {'P001', 'P002'})
-        import matplotlib
-        matplotlib.use('Agg')
-        report = evaluate(self.out, self.data)
-        self.assertEqual(report['participants'], 2)
+        self.assertEqual(len(set(summary.recording)), 3)
+        report = json.loads((self.out / 'evaluation' / 'summary.json').read_text())
+        self.assertEqual((report['participants'], report['recordings']), (2, 3))
         self.assertGreater(report['blink_ocular_alert_rate'], 0.8)
-        self.assertEqual(report['tasks_with_expected_alert'], '4/4')
-        for name in ('task_alert_rates.png', 'sensitivity_sweep.png', 'timeline_P001.png'):
+        self.assertEqual(report['tasks_with_expected_alert'], '6/6')
+        for name in ('task_alert_rates.png', 'sensitivity_sweep.png', 'timeline_P001_day-1.png'):
             self.assertTrue((self.out / 'evaluation' / 'figures' / name).stat().st_size > 1000)
 
     def test_previous_results_are_preserved(self):

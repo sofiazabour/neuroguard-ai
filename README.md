@@ -15,7 +15,7 @@ ne les interprète comme de l'activité cérébrale.
 > (pas de réseau de neurones entraîné) et ne nettoie pas le signal : il *signale*
 > des candidats artefacts.
 
-![Chronologie P001](docs/figures/timeline_P001.png)
+![Chronologie P001](docs/figures/timeline_P001_day-1.png)
 
 ## Démarrage rapide
 
@@ -27,8 +27,7 @@ cd neuroguard-ai
 python3.12 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements-app.txt     # requirements.txt suffit sans dashboard
 python -m unittest discover -s tests -v           # 11 tests sur EEG synthétique
-python process.py --data sample --out out/run1    # pipeline (participant P001 inclus)
-python evaluate.py --run out/run1 --data sample   # tableaux + figures
+python process.py --data sample --out out/run1    # détection + évaluation + figures (P001 inclus)
 streamlit run app_live.py                          # dashboard live
 python stream_engine.py --speed 1                  # replay temps réel dans le terminal
 ```
@@ -58,8 +57,8 @@ BDF HABS ──► stream_engine : fenêtres de 0,5 s livrées dans l'ordre (uni
 | --- | --- |
 | [`stream_engine.py`](stream_engine.py) | Lecture BDF, replay causal fenêtre par fenêtre, cadencé (`speed`) ou non |
 | [`neuroguard_detector.py`](neuroguard_detector.py) | Caractéristiques, calibration, règles (seuils dans `DEFAULT_THRESHOLDS`) |
-| [`process.py`](process.py) | Point d'entrée HABS : tous les enregistrements → CSV + `run.json` |
-| [`evaluate.py`](evaluate.py) | Taux d'alertes par tâche, détection par événement, courbe de compromis, figures |
+| [`process.py`](process.py) | Point d'entrée HABS : tous les enregistrements → CSV, `run.json`, évaluation |
+| [`evaluate.py`](evaluate.py) | Taux d'alertes par tâche, détection par événement, compromis, baseline, figures (appelé par `process.py`, relançable seul) |
 | [`app_live.py`](app_live.py) | Dashboard Streamlit : signaux, alerte courante, historique, latence |
 | [`config.toml`](config.toml) | `dataset_variant`, `max_recordings`, `window_s` |
 | [`tests/`](tests/test_neuroguard.py) | Règles, causalité, cadence, pipeline complet, configuration |
@@ -72,13 +71,15 @@ les résultats offline sont identiques à ceux du replay temps réel.
 
 | Fichier | Contenu |
 | --- | --- |
-| `artifact_windows.csv` | Une ligne par fenêtre : phase, tâche du protocole, caractéristiques, ratios, alertes, latence |
-| `calibration.csv` | Référence de repos par participant |
-| `task_interval_summary.csv` | Taux d'alertes par participant et tâche (phase de détection) |
+| `artifact_windows.csv` | Une ligne par fenêtre : participant, enregistrement (`P001_day-1`), phase, tâche du protocole, caractéristiques, ratios, alertes, latence |
+| `calibration.csv` | Référence de repos par enregistrement |
+| `task_interval_summary.csv` | Taux d'alertes par enregistrement et tâche (phase de détection) |
 | `run.json` | Configuration, seuils, entrées, latence (médiane, p95, max), versions, commit |
 
-`evaluate.py` ajoute `evaluation/` : `task_alert_rates.csv`, `task_detection.csv`,
-`sensitivity_sweep.csv`, `summary.json` et `figures/`.
+| `evaluation/` | `summary.json` (chiffres clés), `task_alert_rates.csv`, `task_detection.csv`, `sensitivity_sweep.csv`, `baseline_sweep.csv`, `figures/` |
+
+L'unité d'analyse est l'**enregistrement** : certains participants ont une session `day-2`,
+calibrée séparément avec ses propres métadonnées.
 
 ## Évaluation : ce qu'on mesure (et ce qu'on ne mesure pas)
 
@@ -117,32 +118,37 @@ a priori et ne sont pas optimisés sur ces résultats.
 oculaire (électrodes frontales), la règle « movement » est trop restrictive ;
 la dérive lente du signal augmente les alertes oculaires en fin d'enregistrement.
 
-## Données complètes (plusieurs participants)
+## Données complètes (222 enregistrements `task-artefact`)
 
-L'accès au dataset est personnel et doit être approuvé par HABS sur
+**Option 1 — plateforme HABS (rien à télécharger).** Le dataset complet est monté
+dans `/data` : fusionner dans `main`, puis *Actions → HABS → Run workflow*. Le run
+traite tous les enregistrements (`max_recordings = 300`) et renvoie `out/` avec
+l'évaluation et les figures.
+
+**Option 2 — en local.** L'accès est personnel et doit être approuvé par HABS sur
 [Hugging Face](https://huggingface.co/datasets/HABSteam/multimodal-eeg-emotion).
-Seuls les enregistrements `task-artefact` (≈ 45 Mo par participant) sont nécessaires :
+Seuls les enregistrements `task-artefact` (≈ 45 Mo chacun) sont nécessaires :
 
 ```bash
 python -m pip install huggingface_hub
 hf auth login
-hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "CURATED/*/*_day-1_task-artefact_*" "CURATED/*/*_day-1_metadata.json"
+hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "CURATED/*/*_task-artefact_*" "CURATED/*/*_metadata.json"
 python process.py --data data --out out/all
-python evaluate.py --run out/all --data data
 ```
 
-`data/` et `out/` sont ignorés par Git. `config.toml` limite à 40 enregistrements.
+Pour un premier essai sur quelques participants, remplacer `CURATED/*/` par
+`CURATED/P00*/` dans les deux motifs. `data/` et `out/` sont ignorés par Git.
 
 ## HABS et CI
 
-À chaque push, la **CI** lance les tests, le pipeline sur `sample/` et l'évaluation,
-et conserve les résultats 7 jours. Le workflow **HABS** (manuel, branche `main`
+À chaque push, la **CI** lance les tests et le pipeline complet sur `sample/`
+(détection, évaluation, figures) et conserve les résultats 7 jours. Le workflow **HABS** (manuel, branche `main`
 uniquement) exécute `process(data_dir, out_dir)` sur la plateforme : voir
 [docs/SETUP.md](docs/SETUP.md) et [HABS.md](HABS.md).
 
 ## Suite
 
-1. Évaluer sur tous les participants disponibles et rapporter la dispersion inter-sujets.
+1. Évaluer sur les 222 enregistrements et rapporter la dispersion inter-sujets.
 2. Choisir les seuils sur une partie des participants et rapporter sur les autres.
 3. Détrendre chaque fenêtre et ajouter une règle de mouvement fondée sur la topographie.
 4. Mesurer l'effet du filtrage des fenêtres signalées sur une tâche en aval.

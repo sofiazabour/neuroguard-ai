@@ -63,18 +63,22 @@ def ratios(feat, baseline):
 
 
 def rules(ratio, thresholds=None, scale=1.0):
-    """Apply the rules to feature/baseline ratios. `scale` multiplies every threshold
-    (scale < 1 = more sensitive), used only for the sensitivity sweep in evaluate.py."""
+    """Apply the rules to feature/baseline ratios (floats or numpy arrays). `scale`
+    multiplies every threshold (scale < 1 = more sensitive); used only for the
+    sensitivity sweep in evaluate.py."""
     t = {k: v * scale for k, v in (thresholds or DEFAULT_THRESHOLDS).items()}
     # Multi-label candidates: ocular and muscle artifacts can co-occur.
-    ocular = ratio['frontal_p2p_uv'] >= t['ocular_p2p'] and ratio['frontal_low_power'] >= t['ocular_low_power']
-    muscle = ratio['temporal_high_power'] >= t['muscle_high_power'] and ratio['temporal_line_diff_uv'] >= t['muscle_line_diff']
-    movement = ratio['global_p2p_uv'] >= t['movement_p2p'] and not ocular and not muscle
-    return {'ocular_candidate': bool(ocular), 'muscle_candidate': bool(muscle),
-            'movement_candidate': bool(movement)}
+    ocular = (np.asarray(ratio['frontal_p2p_uv']) >= t['ocular_p2p']) & \
+             (np.asarray(ratio['frontal_low_power']) >= t['ocular_low_power'])
+    muscle = (np.asarray(ratio['temporal_high_power']) >= t['muscle_high_power']) & \
+             (np.asarray(ratio['temporal_line_diff_uv']) >= t['muscle_line_diff'])
+    movement = (np.asarray(ratio['global_p2p_uv']) >= t['movement_p2p']) & ~ocular & ~muscle
+    return {'ocular_candidate': ocular, 'muscle_candidate': muscle,
+            'movement_candidate': movement}
 
 
 def predict_candidates(feat, baseline, thresholds=None):
     """Transparent provisional rules; thresholds must be validated, not optimized on test."""
     ratio = ratios(feat, baseline)
-    return {**rules(ratio, thresholds), **{f'ratio_{k}': round(v, 4) for k, v in ratio.items()}}
+    flags = {k: bool(v) for k, v in rules(ratio, thresholds).items()}
+    return {**flags, **{f'ratio_{k}': round(v, 4) for k, v in ratio.items()}}
