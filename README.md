@@ -2,115 +2,150 @@
 
 [![CI](https://github.com/sofiazabour/neuroguard-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/sofiazabour/neuroguard-ai/actions/workflows/ci.yml)
 
-Projet d'exploration EEG et physiologique pour le **HABS Neuro-AI Hackathon 2026**.
-La cible de prédiction et le cas d'usage restent à valider par l'équipe.
+**Contrôle qualité des signaux EEG en temps quasi réel** — HABS Neuro-AI Hackathon 2026,
+Track 03 *Real-Time Deployment*.
 
-**État actuel :** installation, tests et extraction de puissance EEG par bande.
-Le pipeline ne réalise pas encore de classification émotionnelle ni de diagnostic.
-Les notebooks fournis par HABS sont des exemples de départ.
+NeuroGuard AI signale, fenêtre par fenêtre (0,5 s), les portions d'un signal EEG
+probablement contaminées par des artefacts **oculaires** (clignements, mouvements
+des yeux), **musculaires** (mâchoire, déglutition) ou de **mouvement** (tête),
+avant qu'un système en aval (reconnaissance d'émotions, mesure d'attention…)
+ne les interprète comme de l'activité cérébrale.
 
-## Démarrer maintenant
+> Le détecteur repose sur des **règles transparentes calibrées individuellement**
+> (pas de réseau de neurones entraîné) et ne nettoie pas le signal : il *signale*
+> des candidats artefacts.
 
-Python **3.12**. Depuis un terminal macOS/Linux :
+![Chronologie P001](docs/figures/timeline_P001.png)
+
+## Démarrage rapide
+
+Python **3.12**.
 
 ```bash
 git clone https://github.com/sofiazabour/neuroguard-ai.git
 cd neuroguard-ai
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pip check
-python -m unittest discover -s tests -v
-python process.py --data sample --out out/first-run
+python3.12 -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements-app.txt     # requirements.txt suffit sans dashboard
+python -m unittest discover -s tests -v           # 11 tests sur EEG synthétique
+python process.py --data sample --out out/run1    # pipeline (participant P001 inclus)
+python evaluate.py --run out/run1 --data sample   # tableaux + figures
+streamlit run app_live.py                          # dashboard live
+python stream_engine.py --speed 1                  # replay temps réel dans le terminal
 ```
 
-Sur Windows : `py -3.12 -m venv .venv`, puis
-`.venv\Scripts\Activate.ps1` dans PowerShell. Les commandes `python` suivantes
-sont identiques. Aucun compte Hugging Face ni GPU n'est requis pour cet échantillon.
-Utiliser un nouveau dossier de sortie à chaque exécution.
+Windows : `py -3.12 -m venv .venv` puis `.venv\Scripts\Activate.ps1`.
 
-## Configuration et résultats
+## Fonctionnement
 
-[`config.toml`](config.toml) est partagé par la commande locale et HABS :
-
-```toml
-dataset_variant = "CURATED"
-max_recordings = 3
-band_hz = [8.0, 12.0]
+```
+BDF HABS ──► stream_engine : fenêtres de 0,5 s livrées dans l'ordre (uniquement le passé)
+                │
+                ▼
+        neuroguard_detector.features   P2P frontal, puissance 0,5–8 Hz frontale,
+                │                      puissance 30–90 Hz temporale, line-length, P2P global
+                ▼
+        calibration individuelle       médiane de chaque caractéristique sur le repos initial
+                │                      (aucune alerte pendant cette phase)
+                ▼
+        règles (ratios / référence)    oculaire : P2P frontal ≥ 2,5× et basse fréq. ≥ 2×
+                │                      musculaire : haute fréq. temporale ≥ 3× et line-length ≥ 1,8×
+                │                      mouvement : P2P global ≥ 3× (ni oculaire ni musculaire)
+                ▼
+     process.py (CSV, HABS)   ·   app_live.py (dashboard)   ·   evaluate.py (figures)
 ```
 
-`dataset_variant` accepte `CURATED` ou `PREPROCESSED`. Le traitement sélectionne
-les premiers enregistrements de repos dans l'ordre des noms, jusqu'à la limite
-configurée ; ce sous-ensemble sert à vérifier le pipeline, pas à évaluer un modèle.
-L'échantillon inclus contient un seul participant. Pour une configuration locale
-différente : `python process.py --data sample --out out/other-run --config custom.toml`.
-HABS utilise toujours le `config.toml` commité.
-
-| Fichier produit | Contenu |
+| Fichier | Rôle |
 | --- | --- |
-| `band_power.tsv` | Résumé par enregistrement : puissance moyenne, durée, canal maximal |
-| `band_power_by_channel.tsv` | Puissance par électrode, en µV² |
-| `run.json` | Paramètres, fichiers traités, versions, durée, commit et état Git si disponibles |
+| [`stream_engine.py`](stream_engine.py) | Lecture BDF, replay causal fenêtre par fenêtre, cadencé (`speed`) ou non |
+| [`neuroguard_detector.py`](neuroguard_detector.py) | Caractéristiques, calibration, règles (seuils dans `DEFAULT_THRESHOLDS`) |
+| [`process.py`](process.py) | Point d'entrée HABS : tous les enregistrements → CSV + `run.json` |
+| [`evaluate.py`](evaluate.py) | Taux d'alertes par tâche, détection par événement, courbe de compromis, figures |
+| [`app_live.py`](app_live.py) | Dashboard Streamlit : signaux, alerte courante, historique, latence |
+| [`config.toml`](config.toml) | `dataset_variant`, `max_recordings`, `window_s` |
+| [`tests/`](tests/test_neuroguard.py) | Règles, causalité, cadence, pipeline complet, configuration |
+| [`legacy/`](legacy/) | Prototypes précédents (Fp1 seul, porte alpha, smoke test alpha) |
 
-Les noms génériques remplacent `alpha.tsv` et `alpha_by_channel.tsv` du template,
-car la bande est maintenant configurable. La bande par défaut reste l'alpha 8–12 Hz.
-Sur HABS, le code peut être livré sans historique Git ; le commit est alors `null`
-dans le manifeste et reste identifiable dans les métadonnées du job HABS.
+`process.py` et le dashboard utilisent **le même code** (`stream_engine.stream`) :
+les résultats offline sont identiques à ceux du replay temps réel.
 
-## Vérifications automatiques et GPU
+### Sorties de `process.py`
 
-À chaque push et pull request, **CI** installe les dépendances, vérifie un signal
-synthétique de puissance connue et traite l'échantillon réel. Les résultats du
-test réel sont conservés sept jours dans les artefacts GitHub Actions.
+| Fichier | Contenu |
+| --- | --- |
+| `artifact_windows.csv` | Une ligne par fenêtre : phase, tâche du protocole, caractéristiques, ratios, alertes, latence |
+| `calibration.csv` | Référence de repos par participant |
+| `task_interval_summary.csv` | Taux d'alertes par participant et tâche (phase de détection) |
+| `run.json` | Configuration, seuils, entrées, latence (médiane, p95, max), versions, commit |
 
-Le workflow **HABS** reste manuel et limité à `main`. Il vérifie le code avant
-la soumission. Pour activer l'accès GPU, l'équipe doit renseigner la variable
-GitHub `HABS_KEY` fournie par HABS : voir le [guide de configuration](docs/SETUP.md).
-Un push seul ne lance aucun calcul GPU.
+`evaluate.py` ajoute `evaluation/` : `task_alert_rates.csv`, `task_detection.csv`,
+`sensitivity_sweep.csv`, `summary.json` et `figures/`.
 
-## Suite du projet
+## Évaluation : ce qu'on mesure (et ce qu'on ne mesure pas)
 
-1. Choisir une cible mesurable à partir des annotations disponibles.
-2. Vérifier l'alignement essais/événements/labels et la qualité des signaux.
-3. Construire un modèle simple et mesurer ses performances sur des participants
-   absents de l'entraînement, avec prétraitement ajusté sur l'entraînement seul.
-4. Comparer EEG, physiologie et combinaison, puis préparer une démonstration.
+Le dataset fournit des **consignes** (« clignez des yeux pendant 5 s »), pas
+d'annotation fenêtre par fenêtre. On rapporte donc un **accord avec le protocole** :
 
-Le dépôt ne contient pas encore de métriques de prédiction.
+- **taux d'alertes par tâche** : part des fenêtres de 0,5 s d'une tâche avec l'alerte attendue ;
+- **détection par événement** : l'alerte attendue apparaît-elle au moins une fois pendant la tâche ?
+- **alertes au repos** : mesurées sur le **repos final**, jamais utilisé pour la calibration ;
+- **courbe de compromis** : tous les seuils multipliés par 0,5 à 2, pour montrer le compromis
+  sensibilité / fausses alertes au lieu d'un seul point optimisé ;
+- **baseline** : la règle classique non personnalisée (P2P frontal ≥ seuil fixe en µV,
+  50 à 600 µV), comparée sur la même courbe.
 
-## Documentation
+Ce ne sont **ni une accuracy ni une sensibilité clinique** : un participant ne
+cligne pas dans chaque fenêtre de la tâche « blink », et cligne aussi pendant le
+repos « yeux ouverts » (visible sur la figure ci-dessus). Les seuils ont été fixés
+a priori et ne sont pas optimisés sur ces résultats.
 
-- [Configuration locale, accès aux données et HABS](docs/SETUP.md)
-- [Dataset et précautions de validation](DATASET.md)
-- [Notebooks d'exemple](starting_notebooks/README.md)
-- [Guide HABS d'origine](HABS.md)
+### Résultats actuels (P001, échantillon inclus)
 
-Les données téléchargées, sorties et fichiers `.env` sont ignorés par Git.
-Les dépendances directes et transitives du pipeline sont épinglées dans
-`requirements.txt` et `requirements-lock.txt` pour Python 3.12.
+| Indicateur | Valeur |
+| --- | --- |
+| Fenêtres analysées / en phase de détection | 426 / 183 étiquetées |
+| Tâches avec l'alerte attendue au moins une fois | 6 / 7 (pas de « movement » pendant la rotation de tête) |
+| Fenêtres « blink » avec alerte oculaire | 30 % |
+| Fenêtres « jaw clenching » avec alerte musculaire | 89 % |
+| Fenêtres de tâches d'artefacts avec une alerte | **58 %**, contre 45 % pour un seuil fixe de 200 µV au même taux d'alertes au repos (baseline) |
+| Fenêtres du repos final avec une alerte | 18,5 % (en partie de vrais clignements spontanés) |
+| Latence de calcul par fenêtre | médiane 0,47 ms, p95 0,52 ms (budget : 500 ms) |
 
-## NeuroGuard artifact-type prototype (November 2026)
+![Taux par tâche](docs/figures/task_alert_rates.png)
+![Compromis](docs/figures/sensitivity_sweep.png)
 
-The active `process.py` is an **exploratory multi-type artifact candidate detector**.
-The former alpha-band smoke test is preserved as `process_alpha_baseline.py`.
-The previous Fp1-only prototypes are preserved for comparison.
+**Limites observées :** les mouvements de tête déclenchent surtout l'alerte
+oculaire (électrodes frontales), la règle « movement » est trop restrictive ;
+la dérive lente du signal augmente les alertes oculaires en fin d'enregistrement.
+
+## Données complètes (plusieurs participants)
+
+L'accès au dataset est personnel et doit être approuvé par HABS sur
+[Hugging Face](https://huggingface.co/datasets/HABSteam/multimodal-eeg-emotion).
+Seuls les enregistrements `task-artefact` (≈ 45 Mo par participant) sont nécessaires :
 
 ```bash
-python process.py --data data --out out/neuroguard_run
-python -m pytest tests/test_neuroguard_detector.py -q
+python -m pip install huggingface_hub
+hf auth login
+hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "CURATED/*/*_day-1_task-artefact_*" "CURATED/*/*_day-1_metadata.json"
+python process.py --data data --out out/all
+python evaluate.py --run out/all --data data
 ```
 
-The data directory must contain `CURATED/Pxxx/*_task-artefact_*.bdf` and
-`Pxxx_day-1_metadata.json`. Outputs: `artifact_windows.csv`,
-`calibration.csv`, `task_interval_summary.csv`, and `run.json`.
+`data/` et `out/` sont ignorés par Git. `config.toml` limite à 40 enregistrements.
 
-**Important:** These are provisional ocular/muscle/movement *candidate* rules,
-not validated artifact labels. Experimental task intervals are not event-level
-ground truth. Do not report task-interval classification as clinical sensitivity.
-The pipeline currently processes the first three recordings and is an **offline
-window replay**, not yet a wall-clock-paced real-time streaming implementation.
-The previous `tests/test_process.py` tests the former alpha baseline and needs
-migration; run `tests/test_neuroguard_detector.py` for the new detector.
+## HABS et CI
 
-Next: validate individual events, establish subject-held-out performance,
-benchmark real-time replay and update CI and submission checks.
+À chaque push, la **CI** lance les tests, le pipeline sur `sample/` et l'évaluation,
+et conserve les résultats 7 jours. Le workflow **HABS** (manuel, branche `main`
+uniquement) exécute `process(data_dir, out_dir)` sur la plateforme : voir
+[docs/SETUP.md](docs/SETUP.md) et [HABS.md](HABS.md).
+
+## Suite
+
+1. Évaluer sur tous les participants disponibles et rapporter la dispersion inter-sujets.
+2. Choisir les seuils sur une partie des participants et rapporter sur les autres.
+3. Détrendre chaque fenêtre et ajouter une règle de mouvement fondée sur la topographie.
+4. Mesurer l'effet du filtrage des fenêtres signalées sur une tâche en aval.
+
+Documentation : [dataset](DATASET.md) · [configuration et accès](docs/SETUP.md) ·
+[notebooks HABS](starting_notebooks/README.md) · [guidelines](docs/Hackathon_Guidelines.pdf).

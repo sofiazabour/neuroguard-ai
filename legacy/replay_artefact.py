@@ -4,10 +4,10 @@ from time import perf_counter, sleep
 import numpy as np
 from pyedflib import EdfReader
 
-from process import TO_VOLTS
+from process_alpha_baseline import TO_VOLTS
 
 BDF = (
-    Path(__file__).resolve().parent / "sample" / "CURATED" / "P001"
+    Path(__file__).resolve().parents[1] / "sample" / "CURATED" / "P001"
     / "P001_day-1_task-artefact_multimodal.bdf"
 )
 CHANNEL = "Fp1"

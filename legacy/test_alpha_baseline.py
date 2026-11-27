@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from pyedflib import FILETYPE_BDFPLUS, highlevel
 
-from process import alpha_power, load_config, process
+from process_alpha_baseline import alpha_power, load_config, process
 
 
 class PipelineTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class PipelineTests(unittest.TestCase):
             encoding="utf-8",
         )
         result = subprocess.run([
-            sys.executable, str(Path(__file__).resolve().parents[1] / "process.py"),
+            sys.executable, str(Path(__file__).resolve().parent / "process_alpha_baseline.py"),
             "--data", str(self.data), "--out", str(self.out), "--config", str(config),
         ], cwd=self.root, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
