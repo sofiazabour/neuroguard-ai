@@ -15,6 +15,7 @@ from pyedflib import FILETYPE_BDFPLUS, highlevel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from evaluate import detection_delays  # noqa: E402
 from neuroguard_detector import calibrate, features, predict_candidates  # noqa: E402
 from process import load_config, process, task_for_window  # noqa: E402
 from stream_engine import load_recording, stream  # noqa: E402
@@ -81,6 +82,20 @@ class DetectorTests(unittest.TestCase):
         self.assertEqual(task_for_window(75., 75.5, periods), 'blink')
         self.assertEqual(task_for_window(74.75, 75.25, periods), 'unlabeled')
 
+    def test_detection_delay_is_time_of_first_expected_alert(self):
+        starts = np.arange(0, 10, 0.5)
+        windows = pd.DataFrame({'recording': 'R', 'participant': 'P', 'phase': 'detection',
+                                'start_s': starts, 'end_s': starts + 0.5,
+                                'ocular_candidate': (starts >= 3.5) & (starts < 5),
+                                'muscle_candidate': False, 'movement_candidate': False})
+        intervals = pd.DataFrame({'recording': 'R', 'task': ['rest', 'blink', 'jaw_clenching'],
+                                  'start_s': [0.0, 2.2, 6.0], 'end_s': [2.0, 7.2, 9.0]})
+        delays = detection_delays(windows, intervals).set_index('task')
+        self.assertEqual(list(delays.index), ['blink', 'jaw_clenching'])  # no delay for rest
+        self.assertAlmostEqual(delays.loc['blink', 'delay_s'], 1.8)  # alert emitted at 4.0 s
+        self.assertFalse(delays.loc['jaw_clenching', 'detected'])
+        self.assertTrue(np.isnan(delays.loc['jaw_clenching', 'delay_s']))
+
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
@@ -142,7 +157,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((report['participants'], report['recordings']), (2, 3))
         self.assertGreater(report['blink_ocular_alert_rate'], 0.8)
         self.assertEqual(report['tasks_with_expected_alert'], '6/6')
-        for name in ('task_alert_rates.png', 'sensitivity_sweep.png', 'timeline_P001_day-1.png'):
+        self.assertEqual(report['per_recording']['rest_any_alert_rate']['n'], 3)
+        delays = report['detection_delay_s']
+        self.assertEqual((delays['events'], delays['detected']), (6, 6))
+        self.assertLessEqual(delays['median'], 1.0)  # synthetic artifacts start at the onset
+        quality = pd.read_csv(self.out / 'evaluation' / 'recording_quality.csv')
+        self.assertEqual(sorted(quality.recording), manifest['recordings'])
+        self.assertEqual(report['recordings_flagged'], 0)
+        for name in ('task_alert_rates.png', 'sensitivity_sweep.png', 'timeline_P001_day-1.png',
+                     'recording_dispersion.png', 'detection_delay.png'):
             self.assertTrue((self.out / 'evaluation' / 'figures' / name).stat().st_size > 1000)
 
     def test_previous_results_are_preserved(self):

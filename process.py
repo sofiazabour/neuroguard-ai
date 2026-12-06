@@ -6,6 +6,7 @@ Replays every selected task-artefact recording through stream_engine (the same
 code as the live demo, without wall-clock pacing) and writes:
   artifact_windows.csv      one row per 0.5 s window: phase, features, ratios, alerts
   calibration.csv           per-recording rest baseline (medians)
+  task_intervals.csv        instructed task intervals of every recording (for evaluation)
   task_interval_summary.csv alert rate per recording and instructed task
   run.json                  configuration, inputs, latency, versions
   evaluation/               tables, summary.json and figures (see evaluate.py)
@@ -74,7 +75,7 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
         raise FileNotFoundError(f"No {config['dataset_variant']} task-artefact BDF recordings found")
     selected = recordings[:config['max_recordings']]
     started = perf_counter()
-    rows, baselines, skipped = [], [], []
+    rows, baselines, skipped, periods = [], [], [], []
     for bdf in selected:
         try:
             rec = load_recording(bdf)
@@ -89,6 +90,8 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
                           'calibration_windows': len(calib),
                           'calibration_end_s': rec.calibration_end_s,
                           **calibrate(calib)})
+        periods.extend({'participant': rec.participant, 'recording': rec.recording, 'task': task,
+                        'start_s': round(a, 4), 'end_s': round(b, 4)} for a, b, task in rec.periods)
         print(f'{rec.recording}: {len(windows)} windows', flush=True)
     if not rows:
         raise ValueError(f'No recording could be processed: {skipped}')
@@ -96,6 +99,7 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
     result = pd.DataFrame(rows)
     result.to_csv(out_dir / 'artifact_windows.csv', index=False)
     pd.DataFrame(baselines).to_csv(out_dir / 'calibration.csv', index=False)
+    pd.DataFrame(periods).to_csv(out_dir / 'task_intervals.csv', index=False)
     detected = result[(result.phase == 'detection') & (result.task_interval != 'unlabeled')]
     summary = detected.groupby(['recording', 'task_interval'], as_index=False)[ALERTS].mean()
     summary.insert(2, 'windows', detected.groupby(['recording', 'task_interval']).size().values)
@@ -116,7 +120,8 @@ def process(data_dir: Path, out_dir: Path, *, config_path: Path = DEFAULT_CONFIG
         'note': 'Task intervals are NOT window-level artifact ground truth. '
                 'Alert rates per task are not clinical sensitivity.',
         'python': platform.python_version(), 'git': git_state(),
-        'outputs': ['artifact_windows.csv', 'calibration.csv', 'task_interval_summary.csv'],
+        'outputs': ['artifact_windows.csv', 'calibration.csv', 'task_intervals.csv',
+                    'task_interval_summary.csv'],
     }
     (out_dir / 'run.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     try:  # tables and figures; a plotting problem must not lose the results above

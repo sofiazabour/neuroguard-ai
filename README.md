@@ -26,7 +26,7 @@ git clone https://github.com/sofiazabour/neuroguard-ai.git
 cd neuroguard-ai
 python3.12 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements-app.txt     # requirements.txt suffit sans dashboard
-python -m unittest discover -s tests -v           # 11 tests sur EEG synthétique
+python -m unittest discover -s tests -v           # 12 tests sur EEG synthétique
 python process.py --data sample --out out/run1    # détection + évaluation + figures (P001 inclus)
 streamlit run app_live.py                          # dashboard live
 python stream_engine.py --speed 1                  # replay temps réel dans le terminal
@@ -73,10 +73,10 @@ les résultats offline sont identiques à ceux du replay temps réel.
 | --- | --- |
 | `artifact_windows.csv` | Une ligne par fenêtre : participant, enregistrement (`P001_day-1`), phase, tâche du protocole, caractéristiques, ratios, alertes, latence |
 | `calibration.csv` | Référence de repos par enregistrement |
+| `task_intervals.csv` | Intervalles des consignes (début, fin) de chaque enregistrement |
 | `task_interval_summary.csv` | Taux d'alertes par enregistrement et tâche (phase de détection) |
 | `run.json` | Configuration, seuils, entrées, latence (médiane, p95, max), versions, commit |
-
-| `evaluation/` | `summary.json` (chiffres clés), `task_alert_rates.csv`, `task_detection.csv`, `sensitivity_sweep.csv`, `baseline_sweep.csv`, `figures/` |
+| `evaluation/` | `summary.json` (chiffres clés), `task_alert_rates.csv`, `task_detection.csv`, `recording_dispersion.csv`, `detection_delays.csv`, `recording_quality.csv`, `sensitivity_sweep.csv`, `baseline_sweep.csv`, `figures/` |
 
 L'unité d'analyse est l'**enregistrement** : certains participants ont une session `day-2`,
 calibrée séparément avec ses propres métadonnées.
@@ -89,6 +89,15 @@ d'annotation fenêtre par fenêtre. On rapporte donc un **accord avec le protoco
 - **taux d'alertes par tâche** : part des fenêtres de 0,5 s d'une tâche avec l'alerte attendue ;
 - **détection par événement** : l'alerte attendue apparaît-elle au moins une fois pendant la tâche ?
 - **alertes au repos** : mesurées sur le **repos final**, jamais utilisé pour la calibration ;
+- **dispersion entre enregistrements** : médiane et quartiles de ces taux sur l'ensemble des
+  enregistrements (`recording_dispersion.csv`, figure `recording_dispersion.png`) ;
+- **délai de détection** : temps entre le début de la consigne et la fin de la première fenêtre
+  portant l'alerte attendue, c'est-à-dire le moment où l'alerte est émise
+  (`detection_delays.csv`, figure `detection_delay.png`). Il inclut le temps de réaction du
+  participant à la consigne : la part due au système est au plus une fenêtre (0,5 s) ;
+- **enregistrements à vérifier** : `recording_quality.csv` signale les enregistrements avec
+  beaucoup d'alertes au repos final (≥ 50 % ou valeur aberrante) ou sans aucune alerte attendue,
+  souvent signe d'un canal défectueux. Ce sont des pistes d'inspection, pas des exclusions ;
 - **courbe de compromis** : tous les seuils multipliés par 0,5 à 2, pour montrer le compromis
   sensibilité / fausses alertes au lieu d'un seul point optimisé ;
 - **baseline** : la règle classique non personnalisée (P2P frontal ≥ seuil fixe en µV,
@@ -109,6 +118,7 @@ a priori et ne sont pas optimisés sur ces résultats.
 | Fenêtres « jaw clenching » avec alerte musculaire | 89 % |
 | Fenêtres de tâches d'artefacts avec une alerte | **58 %**, contre 45 % pour un seuil fixe de 200 µV au même taux d'alertes au repos (baseline) |
 | Fenêtres du repos final avec une alerte | 18,5 % (en partie de vrais clignements spontanés) |
+| Délai entre le début de la consigne et la première alerte attendue | médiane 2,2 s sur les 6 tâches détectées (0,5 s pour le clignement), temps de réaction inclus |
 | Latence de calcul par fenêtre | médiane 0,47 ms, p95 0,52 ms (budget : 500 ms) |
 
 ![Taux par tâche](docs/figures/task_alert_rates.png)
@@ -148,7 +158,8 @@ uniquement) exécute `process(data_dir, out_dir)` sur la plateforme : voir
 
 ## Suite
 
-1. Évaluer sur les 222 enregistrements et rapporter la dispersion inter-sujets.
+1. Évaluer sur les 222 enregistrements (dispersion, délais et enregistrements à vérifier sont
+   calculés automatiquement par `process.py`).
 2. Choisir les seuils sur une partie des participants et rapporter sur les autres.
 3. Détrendre chaque fenêtre et ajouter une règle de mouvement fondée sur la topographie.
 4. Mesurer l'effet du filtrage des fenêtres signalées sur une tâche en aval.
