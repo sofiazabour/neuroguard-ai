@@ -17,7 +17,7 @@ ne les interprète comme de l'activité cérébrale.
 
 ![Chronologie P001](docs/figures/timeline_P001_day-1.png)
 
-**Présentation :** [slides (PowerPoint)](docs/NeuroGuard_AI_Presentation.pptx) · [vidéo de démo du dashboard](docs/neuroguard_demo.mp4) (1 min 50, P001 rejoué à 2× le temps réel).
+**Présentation :** [slides (PowerPoint, démo intégrée en slide 10)](docs/NeuroGuard_AI_Presentation.pptx) · [vidéo de démo du dashboard](docs/neuroguard_demo.mp4) (1 min 50, P001 rejoué à 2× le temps réel).
 
 ## Démarrage rapide
 
