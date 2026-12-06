@@ -17,6 +17,8 @@ ne les interprète comme de l'activité cérébrale.
 
 ![Chronologie P001](docs/figures/timeline_P001_day-1.png)
 
+**Présentation :** [slides (PowerPoint)](docs/NeuroGuard_AI_Presentation.pptx) · [vidéo de démo du dashboard](docs/neuroguard_demo.mp4) (1 min 50, P001 rejoué à 2× le temps réel).
+
 ## Démarrage rapide
 
 Python **3.12**.
@@ -184,5 +186,6 @@ uniquement) exécute `process(data_dir, out_dir)` sur la plateforme : voir
 3. Choisir les seuils sur une partie des participants et rapporter sur les autres.
 4. Mesurer l'effet du filtrage des fenêtres signalées sur une tâche en aval.
 
-Documentation : [dataset](DATASET.md) · [configuration et accès](docs/SETUP.md) ·
+Documentation : [slides](docs/NeuroGuard_AI_Presentation.pptx) · [démo vidéo](docs/neuroguard_demo.mp4) ·
+[dataset](DATASET.md) · [configuration et accès](docs/SETUP.md) ·
 [notebooks HABS](starting_notebooks/README.md) · [guidelines](docs/Hackathon_Guidelines.pdf).
