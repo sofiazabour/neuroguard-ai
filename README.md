@@ -108,25 +108,44 @@ cligne pas dans chaque fenêtre de la tâche « blink », et cligne aussi pendan
 repos « yeux ouverts » (visible sur la figure ci-dessus). Les seuils ont été fixés
 a priori et ne sont pas optimisés sur ces résultats.
 
-### Résultats actuels (P001, échantillon inclus)
+### Résultats sur les 222 enregistrements
+
+Tous les enregistrements `task-artefact` CURATED (222 participants, 96 021 fenêtres,
+traitement en 3 min 14 s sur un portable), avec les seuils par défaut fixés a priori.
 
 | Indicateur | Valeur |
 | --- | --- |
-| Fenêtres analysées / en phase de détection | 426 / 183 étiquetées |
-| Tâches avec l'alerte attendue au moins une fois | 6 / 7 (pas de « movement » pendant la rotation de tête) |
-| Fenêtres « blink » avec alerte oculaire | 30 % |
-| Fenêtres « jaw clenching » avec alerte musculaire | 89 % |
-| Fenêtres de tâches d'artefacts avec une alerte | **58 %**, contre 45 % pour un seuil fixe de 200 µV au même taux d'alertes au repos (baseline) |
-| Fenêtres du repos final avec une alerte | 18,5 % (en partie de vrais clignements spontanés) |
-| Délai entre le début de la consigne et la première alerte attendue | médiane 2,2 s sur les 6 tâches détectées (0,5 s pour le clignement), temps de réaction inclus |
-| Latence de calcul par fenêtre | médiane 0,47 ms, p95 0,52 ms (budget : 500 ms) |
+| Fenêtres de tâches d'artefacts avec une alerte | **22,7 %** |
+| Fenêtres du repos final avec une alerte | 5,8 % (7 alertes par minute) |
+| Contre un seuil fixe, au même taux d'alertes au repos | **31 % contre 17 %** à ≈ 10 % d'alertes au repos, 46 % contre 33 % à ≈ 20 % |
+| Fenêtres avec l'alerte attendue, par tâche | clignement 27 %, mâchoire 40 %, déglutition 12 %, mouvements des yeux 6–14 %, mouvements de tête 1,5 % |
+| Tâches où l'alerte attendue apparaît au moins une fois | 466 / 1 554 (30 %) ; une alerte quelconque : 698 (45 %) |
+| Délai début de consigne → première alerte attendue | médiane 1,0 s (quartiles 0,5–1,7 s), temps de réaction inclus |
+| Fenêtres de tâches signalées, par enregistrement | médiane 17 % (quartiles 3–36 %) : forte variabilité entre participants |
+| Latence de calcul par fenêtre | médiane 0,60 ms, p95 0,67 ms (budget : 500 ms) |
 
-![Taux par tâche](docs/figures/task_alert_rates.png)
-![Compromis](docs/figures/sensitivity_sweep.png)
+![Dispersion entre enregistrements](docs/figures/recording_dispersion.png)
+![Compromis et baseline](docs/figures/sensitivity_sweep.png)
+![Délai de détection](docs/figures/detection_delay.png)
 
-**Limites observées :** les mouvements de tête déclenchent surtout l'alerte
-oculaire (électrodes frontales), la règle « movement » est trop restrictive ;
-la dérive lente du signal augmente les alertes oculaires en fin d'enregistrement.
+**Ce qu'on en retient :**
+
+- La calibration personnelle bat le seuil fixe sur toute la courbe de compromis. Les seuils
+  par défaut sont prudents : peu de fausses alertes, sensibilité modérée. Les multiplier
+  par 0,8 donne 31 % des fenêtres de tâches signalées pour 10 % au repos.
+- **43 enregistrements (19 %) n'ont aucune alerte pendant les tâches.** Leur repos de
+  calibration est déjà bruité : amplitude frontale médiane de 345 µV contre 134 µV pour les
+  autres, puissance 30–90 Hz temporale 14 fois plus forte. La référence personnelle est alors
+  trop haute et le détecteur devient aveugle. Il faut contrôler la qualité de la calibration
+  (canaux défectueux, bornes absolues).
+- Les **mouvements de tête** ne déclenchent presque jamais l'alerte « movement » : ils sont
+  signalés comme oculaires ou pas du tout. La règle doit devenir topographique.
+- Les **mouvements horizontaux des yeux** sont peu détectés (6 %) : ils dévient surtout F7/F8,
+  que la règle oculaire n'utilise pas.
+- P001, l'échantillon du dépôt, est un cas favorable (58 % des fenêtres de tâches signalées).
+
+`evaluation/recording_quality.csv` liste les 77 enregistrements à inspecter : 54 sans aucune
+alerte attendue, 23 avec beaucoup d'alertes au repos final.
 
 ## Données complètes (222 enregistrements `task-artefact`)
 
@@ -142,7 +161,7 @@ Seuls les enregistrements `task-artefact` (≈ 45 Mo chacun) sont nécessaires :
 ```bash
 python -m pip install huggingface_hub
 hf auth login
-hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "CURATED/*/*_task-artefact_*" "CURATED/*/*_metadata.json"
+hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "CURATED/*/*_task-artefact_*" --include "CURATED/*/*_metadata.json"
 python process.py --data data --out out/all
 ```
 
@@ -158,10 +177,11 @@ uniquement) exécute `process(data_dir, out_dir)` sur la plateforme : voir
 
 ## Suite
 
-1. Évaluer sur les 222 enregistrements (dispersion, délais et enregistrements à vérifier sont
-   calculés automatiquement par `process.py`).
-2. Choisir les seuils sur une partie des participants et rapporter sur les autres.
-3. Détrendre chaque fenêtre et ajouter une règle de mouvement fondée sur la topographie.
+1. Contrôler la qualité du repos de calibration (canaux plats ou bruités, bornes absolues),
+   cause principale des enregistrements sans alerte.
+2. Ajouter F7–F8 à la règle oculaire (mouvements horizontaux) et une règle de mouvement
+   fondée sur la topographie ; détrendre chaque fenêtre.
+3. Choisir les seuils sur une partie des participants et rapporter sur les autres.
 4. Mesurer l'effet du filtrage des fenêtres signalées sur une tâche en aval.
 
 Documentation : [dataset](DATASET.md) · [configuration et accès](docs/SETUP.md) ·

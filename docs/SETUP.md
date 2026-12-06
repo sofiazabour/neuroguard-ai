@@ -37,7 +37,7 @@ source .venv-tools/bin/activate
 python -m pip install huggingface_hub
 hf auth login
 hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "*.csv"
-hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "PREPROCESSED/P001/*emotion-video*" "PREPROCESSED/P001/*metadata.json"
+hf download HABSteam/multimodal-eeg-emotion --repo-type dataset --local-dir ./data --include "PREPROCESSED/P001/*emotion-video*" --include "PREPROCESSED/P001/*metadata.json"
 ```
 
 Sur Windows, créer et activer `.venv-tools` comme `.venv` dans le README.
